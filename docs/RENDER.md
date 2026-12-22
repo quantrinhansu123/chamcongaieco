@@ -1,21 +1,63 @@
-# Bàn giao bản thử trên Render Free
+# Chạy Chấm công AI Eco trên Render
 
-Nhánh `deploy/render-handover-20261222` gồm giao diện, API chấm công cá nhân và nhóm, quản lý camera RTSP, tích hợp ERP và đồng bộ vector theo phiên bản. `main` là nhánh riêng. Hai dịch vụ dùng chế độ deploy thủ công.
+Dùng [quantrinhansu123/chamcongaieco](https://github.com/quantrinhansu123/chamcongaieco), nhánh `main`. Chọn **một** trong hai cách dưới đây. Cách A tạo cả hai dịch vụ từ [render.yaml](../render.yaml). Cách B dành cho người muốn nhập hai file môi trường riêng.
 
-**Chỉ dùng dữ liệu thử.** Với `STORAGE_BACKEND=sqlite`, hồ sơ, vector, lịch sử công, liên kết ảnh, camera và webhook có thể mất khi Render Free ngủ, khởi động lại hoặc triển khai lại. Ảnh đã tải thành công lên CloudFly vẫn còn sau khi mất SQLite. Không thể khôi phục bảng công chỉ từ ảnh.
+**Chỉ dùng dữ liệu thử khi còn `STORAGE_BACKEND=sqlite`.** Trên [Render Free](https://render.com/docs/free), hồ sơ, vector, lịch sử công, liên kết ảnh, camera và webhook có thể mất khi dịch vụ ngủ, khởi động lại hoặc triển khai lại. CloudFly giữ ảnh đã tải lên. Không thể khôi phục bảng công chỉ từ ảnh. Chuyển sang [Supabase](#khi-có-supabase) và kiểm tra lưu bền trước khi vận hành.
 
-## Mở ứng dụng
+## A. Tạo cả hai dịch vụ bằng Blueprint
 
-1. Trong Render Dashboard, mở Static Site `chamcongeco` và dùng đường dẫn HTTPS của dịch vụ. Lần đầu sau khi ngủ có thể cần chờ API khởi động. Mở `/readyz` trên Web Service `chamcongeco-api` để kiểm tra. Trạng thái mong đợi là HTTP 200 và `{"status":"ready"}`.
-2. Chủ workspace mở **chamcongeco-api → Environment**. `FACE_ADMIN_API_KEY` dành riêng cho quản trị. `FACE_KIOSK_API_KEY` dùng tại trạm. Cấp từng mã qua kênh bảo mật, khóa phiên sau khi quản trị và thay mã khi đổi người phụ trách. Không đưa khóa vào frontend, repository hay tài liệu bàn giao.
-3. Kiểm tra mã trạm chỉ mở các chức năng được phép. Dùng trình duyệt có quyền camera để thử chấm cá nhân và nhóm. Camera trong LAN cần đường mạng riêng tới máy chủ xử lý. Không mở camera nội bộ công khai để Render kết nối. ERP chỉ thử với endpoint HTTPS do đơn vị kiểm soát.
+1. Mở [Render Dashboard](https://dashboard.render.com/) và chọn đúng workspace. Bấm **New → Blueprint**. Kết nối GitHub nếu Render yêu cầu, cấp quyền cho repo `quantrinhansu123/chamcongaieco` và bấm **Connect**. Nếu repo chưa hiện, kiểm tra quyền của GitHub App với chủ repo hoặc dùng cách B.
+2. Chọn nhánh `main`, đường dẫn `render.yaml` ở thư mục gốc. Đặt tên Blueprint, ví dụ `chamcongaieco`. Chọn đúng project và môi trường nếu có trường này. Khi cần, có thể [chuyển hai dịch vụ vào project](https://render.com/docs/projects) sau khi tạo.
+3. Điền bốn ô dưới đây. Khi điền từng ô, chỉ dán giá trị sau dấu `=` đầu tiên. Giữ mọi dấu `=` ở cuối khóa. Không tải cả file `backend.env` lên giao diện.
 
-## Cấu hình
+| Biến do Render hỏi | Cách điền |
+| --- | --- |
+| `CLOUDFLY_BUCKET` | Tên bucket riêng tư được cấp cho ứng dụng, lấy từ `backend.env`. Không thêm `s3://` hoặc tên miền. |
+| `CLOUDFLY_ACCESS_KEY_ID` | Access Key của tài khoản có quyền trên bucket. |
+| `CLOUDFLY_SECRET_ACCESS_KEY` | Secret Key đi kèm Access Key. Dùng khóa mới nếu khóa cũ đã được chia sẻ qua chat. |
+| `FACE_CORS_ORIGINS` | Nếu chưa biết URL giao diện, nhập tạm `https://pending.invalid` và thực hiện bước 5. Nếu đã có URL chính xác, nhập URL HTTPS của giao diện, bỏ dấu `/` cuối. |
 
-- API dùng Docker, vùng Singapore, gói Free, Dockerfile `backend/Dockerfile`, build context gốc. Dùng `FACE_DOWNLOAD_MODELS=1`, CPU một luồng và health check `/readyz`. Model tải khi dựng image. Không cần đưa trọng số lên Git.
-- Static Site dùng thư mục `frontend`, lệnh `bun install --frozen-lockfile && bun run build`, xuất `dist`. Đặt `VITE_API_URL` bằng URL HTTPS của API. Khi đổi biến phải build lại giao diện. CSP phải cho phép HTTPS và WSS tới API.
-- Đặt `FACE_CORS_ORIGINS` trên API đúng bằng URL giao diện, không có dấu gạch chéo cuối. Giữ `APP_ENV=production` để luôn yêu cầu mã truy cập.
-- `render.yaml` là mẫu tạo mới. Không chạy lại Blueprint nếu hai dịch vụ đã có. Muốn cập nhật, kiểm tra commit trên đúng nhánh rồi chọn **Manual Deploy** cho từng dịch vụ.
+4. Kiểm tra danh sách thay đổi chỉ tạo hai dịch vụ mới. Web Service `chamcongaieco-api` dùng Docker, Singapore, **Free**. Static Site `chamcongaieco` dùng thư mục `frontend`. Nếu có đề xuất thay đổi dịch vụ khác hoặc tính phí, kiểm tra lại trước khi bấm **Deploy Blueprint**. Không cần tạo Postgres. Xem [hướng dẫn Blueprint của Render](https://render.com/docs/infrastructure-as-code).
+5. **Bắt buộc kiểm tra URL trước khi đăng ký nhân viên.** Mở Static Site và sao chép URL HTTPS thực tế trên đầu trang. Render có thể thêm hậu tố vào tên miền. Mở Web Service → **Environment → Edit**, thay `FACE_CORS_ORIGINS` bằng URL vừa sao chép, bỏ dấu `/` cuối. Chọn **Save and deploy**. Không giữ `pending.invalid` và không dùng `*`.
+6. Trong Static Site → **Environment**, kiểm tra `VITE_API_URL` trùng URL HTTPS của Web Service. Blueprint lấy giá trị từ `RENDER_EXTERNAL_URL` của API. Nếu cần sửa thủ công, chọn **Save, rebuild, and deploy** để Vite đóng gói lại địa chỉ.
+7. Mở **Environment** của API để lấy hai mã mới do Render tự tạo. `FACE_ADMIN_API_KEY` dành cho quản trị. `FACE_KIOSK_API_KEY` dành cho trạm. Mã của bản cũ không áp dụng cho bản tạo bằng Blueprint. Không nhập hai mã này vào Static Site.
+
+Bốn biến nhập tay dùng `sync: false`. Sau lần tạo đầu, chỉnh chúng trong **Environment** của API. Các biến cố định như `STORAGE_BACKEND` được quản lý trong YAML. Khi đổi sang Supabase, cập nhật cả cấu hình Blueprint để lần đồng bộ tiếp theo không đặt lại SQLite. [Tài liệu biến môi trường của Blueprint](https://render.com/docs/blueprint-spec#environment-variables).
+
+## B. Tạo thủ công và nhập hai file môi trường
+
+Nếu đã dùng cách A, chuyển thẳng đến phần kiểm tra. Khi tạo thủ công, chọn đúng project và môi trường, bấm **New → Web Service** rồi **New → Static Site**. Cùng dùng repo `https://github.com/quantrinhansu123/chamcongaieco` và nhánh `main`. Chọn **Public Git Repository** nếu chưa liên kết GitHub và Render có tùy chọn này.
+
+| Trường | Web Service | Static Site |
+| --- | --- | --- |
+| Name | `chamcongaieco-api` | `chamcongaieco` |
+| Runtime | Docker | Static Site |
+| Region và Instance Type | Singapore, Free | Giữ mặc định |
+| Root Directory | **Để trống** | `frontend` |
+| Dockerfile Path | `./backend/Dockerfile` | — |
+| Docker Build Context Directory | `.` | — |
+| Build Command | Dockerfile tự xử lý | `bun install --frozen-lockfile && bun run build` |
+| Publish Directory | — | `dist` |
+| Health Check Path | `/readyz` | — |
+| Auto-Deploy | Off | Off |
+
+1. Tạo Web Service trước. Trong **Environment Variables**, dùng **Add variable → Import from .env** hoặc nút nhập `.env` trên màn hình tạo mới. Dán nội dung của `backend.env` gồm 19 biến. Nếu đã có biến trùng, sửa giá trị hiện có. Giữ `APP_ENV=production`, `FACE_DOWNLOAD_MODELS=1`, `FACE_PHOTO_BACKEND=cloudfly` và ba biến CloudFly. Đặt tạm `FACE_CORS_ORIGINS=https://pending.invalid` thay cho địa chỉ cũ. Tạo hai mã Admin và Kiosk riêng, ngẫu nhiên, khác nhau, mỗi mã ít nhất 32 ký tự ASCII không chứa khoảng trắng. Có thể dùng nút **Generate** của Render nếu có. Nếu thay khóa CloudFly, cập nhật đồng thời Access Key và Secret Key. Bấm **Create Web Service** và chờ `/readyz` trả HTTP 200.
+2. Tạo Static Site. Nhập `frontend.env` gồm đúng ba biến. Giữ `BUN_VERSION=1.4.0` và `NODE_VERSION=24.14.0`. Thay `VITE_API_URL` bằng URL HTTPS thực tế của Web Service vừa tạo, không thêm `/api`, `/readyz` hoặc dấu `/` cuối. Bấm **Create Static Site**. Mọi biến `VITE_*` có thể xuất hiện trong mã trình duyệt.
+3. Trở lại Web Service → **Environment**. Đổi `FACE_CORS_ORIGINS` thành URL HTTPS thực tế của Static Site. Bấm **Save and deploy**. Khi đổi `VITE_API_URL` ở Static Site, chọn **Save, rebuild, and deploy**. Chỉ bắt đầu nhập dữ liệu sau lần deploy này.
+4. Trên Static Site, thêm quy tắc **Redirects/Rewrites** từ `/*` đến `/index.html` với hành động **Rewrite**. Dùng các **Headers** trong [render.yaml](../render.yaml) để cấu hình quyền camera, chính sách bảo mật và cache. Nếu dùng tên miền API riêng, thêm đúng nguồn HTTPS và WSS của API vào `connect-src`.
+
+Hai file xuất từ dịch vụ cũ chứa URL cũ. Không dùng nguyên hai URL này hoặc dùng file `.env.example` dành cho chạy local. Không đưa file chứa khóa lên GitHub. Xem [Import from .env](https://render.com/docs/configure-environment-variables#adding-in-bulk-from-a-env-file) và [cách Docker nhận biến lúc build](https://render.com/docs/docker).
+
+## Kiểm tra sau khi tạo
+
+1. Mở URL API kèm `/readyz`, kiểm tra HTTP 200 và `{"status":"ready"}`. Nếu build thiếu model, kiểm tra `FACE_DOWNLOAD_MODELS=1` và **Save, rebuild, and deploy**. Nếu thiếu `backend/pyproject.toml`, kiểm tra Root Directory trống và Docker Build Context là `.`.
+2. Mở URL Static Site bằng HTTPS. Đăng nhập bằng mã quản trị, đăng ký hồ sơ thử sau khi có sự đồng ý, rồi **Khóa phiên truy cập**. Dùng mã kiosk để thử chấm cá nhân và nhóm. Kiểm tra biên nhận, thời gian và ảnh minh chứng. Không công khai camera RTSP trong LAN.
+3. Nếu không đăng nhập được, so sánh hai URL theo bảng dưới. Nếu bị từ chối mã, kiểm tra mã thuộc đúng API vừa tạo. Nếu đã tạo đủ hai dịch vụ, dùng **Manual Deploy** khi cần cập nhật mã nguồn. Không tạo Blueprint thứ hai.
+
+| Đặt biến ở đâu | Giá trị phải lấy từ đâu |
+| --- | --- |
+| API → `FACE_CORS_ORIGINS` | Địa chỉ Static Site nơi nhân viên mở trình duyệt |
+| Static Site → `VITE_API_URL` | Địa chỉ Web Service chạy API |
 
 ## Giảm lưu lượng camera
 
@@ -33,14 +75,14 @@ Nhánh `deploy/render-handover-20261222` gồm giao diện, API chấm công cá
 
 ## Ảnh minh chứng trên CloudFly
 
-- Trên **Web Service → Environment**, đặt `FACE_PHOTO_BACKEND=cloudfly`, `CLOUDFLY_BUCKET=chamcongeco-photos` cùng hai biến bí mật `CLOUDFLY_ACCESS_KEY_ID` và `CLOUDFLY_SECRET_ACCESS_KEY`. Giữ khóa ở backend. Ưu tiên khóa riêng cho ứng dụng. Endpoint HTTPS là `s3.cloudfly.vn`. Bản mẫu Blueprint chưa có khóa, mặc định `auto` dùng đĩa cục bộ với SQLite.
+- Cấu hình ở **Web Service → Environment** gồm `FACE_PHOTO_BACKEND=cloudfly`, `CLOUDFLY_BUCKET` và hai biến bí mật `CLOUDFLY_ACCESS_KEY_ID`, `CLOUDFLY_SECRET_ACCESS_KEY`. Ưu tiên khóa riêng cho ứng dụng. Endpoint HTTPS là `s3.cloudfly.vn`. Blueprint đã chọn CloudFly. Dùng lại bucket cũ sẽ lưu ảnh của cả hai bản trong cùng một nơi.
 - Giữ bucket riêng tư, ACL chỉ có chủ sở hữu và không gắn bucket policy. API kiểm tra quyền khi khởi động và trước mỗi lần ghi. Nếu API không khởi động, kiểm tra khóa, quyền đọc ACL, quyền đọc chính sách và kết nối CloudFly. Không mở quyền công khai để xử lý lỗi.
 - Mở `/api/system/capabilities` bằng phiên đã xác thực để xem `photo_backend`. Giá trị mong đợi là `cloudfly`. Tệp JPEG nằm ở `YYYY-MM-DD/single|group/in|out|punch/UUID.jpg`. Địa chỉ `s3://` trong cơ sở dữ liệu chỉ là tham chiếu nội bộ. Xem ảnh bằng tài khoản CloudFly được phân quyền.
 - Khi lỗi lưu ảnh cá nhân, API trả 503 và giữ lượt chờ. Gửi lại cùng UUID trước khi hết hạn để giữ ảnh đầu tiên. Luồng nhóm ghi công trước, tải ảnh qua hàng đợi. Kiểm tra `evidence_queue.failed` và `dropped` để phát hiện thiếu ảnh. Lượt nhóm đã ghi vẫn có thể thiếu ảnh nếu mạng lỗi hoặc dịch vụ dừng. Lập lịch sao lưu và xóa ảnh theo quy định của đơn vị.
 
 ## Theo dõi API
 
-Trong UptimeRobot, chọn **HTTP / website monitoring**, nhập `https://chamcongeco-api.onrender.com/healthz`, đặt 5 phút, giữ vị trí mặc định và chọn người nhận cảnh báo. Không nhập khóa. Endpoint hỗ trợ HEAD và GET, chỉ kiểm tra tiến trình HTTP. Dùng `/readyz` để kiểm tra thêm mô hình và cơ sở dữ liệu. Giám sát không bảo đảm máy chủ luôn chạy hoặc giữ được SQLite.
+Trong UptimeRobot, chọn **HTTP / website monitoring**, dùng URL thực tế của Web Service mới kèm `/healthz`, đặt 5 phút, giữ vị trí mặc định và chọn người nhận cảnh báo. Không nhập khóa. Endpoint hỗ trợ HEAD và GET, chỉ kiểm tra tiến trình HTTP. Dùng `/readyz` để kiểm tra thêm mô hình và cơ sở dữ liệu. Giám sát không bảo đảm máy chủ luôn chạy hoặc giữ được SQLite.
 
 ## Khi có Supabase
 

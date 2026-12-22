@@ -9,6 +9,7 @@
 **/models/*.onnx
 **/*.log
 **/.env
+**/*.env
 **/.env.*
 **/.DS_Store
 artifacts

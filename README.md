@@ -1,6 +1,8 @@
 # Attendly · Chấm công khuôn mặt
 
-[![Verify](https://github.com/huybitvvt/chamcongeco-next/actions/workflows/ci.yml/badge.svg)](https://github.com/huybitvvt/chamcongeco-next/actions/workflows/ci.yml)
+[![Verify](https://github.com/quantrinhansu123/chamcongaieco/actions/workflows/ci.yml/badge.svg)](https://github.com/quantrinhansu123/chamcongaieco/actions/workflows/ci.yml)
+
+**[Triển khai trên Render và điền biến môi trường](docs/RENDER.md)** · Dùng nhánh `main`. Bản thử lưu ảnh trên CloudFly và lưu hồ sơ, bảng công trong SQLite tạm.
 
 FastAPI + React/IBM Carbon, tối ưu cho CPU phổ thông và quy mô khoảng 200 nhân viên. Lõi mặc định: **SCRFD-500MF + MobileFaceNet (buffalo_sc) + hai MiniFASNet ONNX**. Model chạy tại máy chủ của bạn; không gọi dịch vụ AI tính tiền theo lượt nhận diện.
 
@@ -23,7 +25,7 @@ Tài liệu bàn giao: [chạy, cấu hình và nghiệm thu tại đơn vị](d
 
 ## Chạy local
 
-Đưa bản test miễn phí lên Render + Supabase: [cấu hình và kiểm tra deploy](docs/RENDER.md), kèm Blueprint [`render.yaml`](render.yaml).
+Xem [cấu hình Render](docs/RENDER.md), [Blueprint](render.yaml) và [quy trình chuyển sang Supabase](docs/MIGRATION.md) trước khi sử dụng dữ liệu thật.
 
 Cần Python 3.12, [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh/) và trình duyệt có camera. Không cần GPU, CMake, dlib hay cơ sở dữ liệu bên ngoài với cấu hình mặc định.
 

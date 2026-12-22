@@ -1,24 +1,40 @@
-# Render Free demo uses disposable SQLite. See docs/RENDER.md before enabling Supabase.
-# FACE_CORS_ORIGINS must be the actual static site's HTTPS URL.
+# SQLite is disposable. Configure Supabase before recording real attendance.
+# See docs/RENDER.md for the private CloudFly bucket and the final frontend origin.
 services:
   - type: web
-    name: chamcongeco-api
+    name: chamcongaieco-api
     runtime: docker
-    repo: https://github.com/huybitvvt/chamcongeco-next
-    branch: deploy/render-handover-20261222
+    repo: https://github.com/quantrinhansu123/chamcongaieco
+    branch: main
     region: singapore
     plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
     healthCheckPath: /readyz
-    autoDeployTrigger: off
+    autoDeployTrigger: "off"
     envVars:
       - key: APP_ENV
         value: production
       - key: STORAGE_BACKEND
         value: sqlite
+      - key: FACE_PHOTO_BACKEND
+        value: cloudfly
+      - key: CLOUDFLY_BUCKET
+        sync: false
+      - key: CLOUDFLY_ACCESS_KEY_ID
+        sync: false
+      - key: CLOUDFLY_SECRET_ACCESS_KEY
+        sync: false
       - key: FACE_ENGINE
         value: insightface
+      - key: FACE_EXECUTION_PROVIDER
+        value: cpu
+      - key: FACE_MODEL_PROFILE
+        value: fast
+      - key: FACE_ENABLE_MASK_DETECTOR
+        value: "true"
+      - key: FACE_LOG_LEVEL
+        value: WARNING
       - key: FACE_DOWNLOAD_MODELS
         value: "1"
       - key: FACE_CPU_THREADS
@@ -37,14 +53,14 @@ services:
         sync: false
 
   - type: web
-    name: chamcongeco
+    name: chamcongaieco
     runtime: static
-    repo: https://github.com/huybitvvt/chamcongeco-next
-    branch: deploy/render-handover-20261222
+    repo: https://github.com/quantrinhansu123/chamcongaieco
+    branch: main
     rootDir: frontend
     buildCommand: bun install --frozen-lockfile && bun run build
     staticPublishPath: ./dist
-    autoDeployTrigger: off
+    autoDeployTrigger: "off"
     envVars:
       - key: BUN_VERSION
         value: "1.4.0"
@@ -53,7 +69,7 @@ services:
       - key: VITE_API_URL
         fromService:
           type: web
-          name: chamcongeco-api
+          name: chamcongaieco-api
           envVarKey: RENDER_EXTERNAL_URL
     routes:
       - type: rewrite

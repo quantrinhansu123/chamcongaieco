@@ -1,6 +1,6 @@
 # Bàn giao vận hành
 
-Mã nguồn: https://github.com/huybitvvt/chamcongeco-next. Repo gốc không được cập nhật. Bản public không chứa dữ liệu nhân viên, vector, ảnh, khóa truy cập hay lịch sử Git của prototype.
+Dùng nhánh `main` của [quantrinhansu123/chamcongaieco](https://github.com/quantrinhansu123/chamcongaieco) và [hướng dẫn Render](RENDER.md). Không đưa dữ liệu nhân viên, vector, ảnh minh chứng hoặc khóa truy cập lên GitHub.
 
 ## Chuẩn bị và chạy
 
