@@ -39,28 +39,54 @@ test('lost success response recovers its durable receipt without a second punch'
   } finally { await browser.close() }
 })
 
-test('production access key is sent in headers and kiosk has no enrollment controls', async () => {
+test('login exchanges password for a memory-only kiosk session and locking revokes it', async () => {
   const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL })
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 900 } })
-    const key = 'synthetic-kiosk-access-key-32-characters'
-    await page.route('**/api/session', route => route.fulfill(route.request().headers().authorization === `Bearer ${key}`
-      ? { json: { role: 'kiosk', authentication_required: true } }
-      : { status: 401, json: { code: 'authentication_required', detail: 'Nhập mã truy cập của trạm để tiếp tục.' } }))
+    const password = 'synthetic station password'
+    const key = 'synthetic-short-lived-session'
+    let revoked = false
+    await page.addInitScript(() => sessionStorage.setItem('attendly.access-key', 'retired-credential'))
+    await page.route('**/api/session', route => {
+      const request = route.request()
+      if (request.method() === 'DELETE') {
+        revoked = request.headers().authorization === `Bearer ${key}`
+        return route.fulfill({ status: 204 })
+      }
+      assert.equal(request.headers().authorization, undefined)
+      if (request.method() === 'POST') {
+        if (request.postDataJSON().password === 'wrong') {
+          return route.fulfill({ status: 429, json: { detail: 'Thử lại sau 1 giây.' } })
+        }
+        assert.deepEqual(request.postDataJSON(), { password })
+        return route.fulfill({ json: { role: 'kiosk', authentication_required: true, token: key, expires_in: 86400 } })
+      }
+      return route.fulfill({ status: 401, json: { code: 'authentication_required', detail: 'Đăng nhập lại.' } })
+    })
     await page.route('**/api/employees', route => {
       assert.equal(route.request().headers().authorization, `Bearer ${key}`)
       return route.fulfill({ json: [{ ...employee, requires_reenrollment: true }] })
     })
     await page.goto(url)
-    await page.getByLabel('Mã truy cập', { exact: true }).fill(key)
-    await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
+    const input = page.getByLabel('Mã truy cập', { exact: true })
+    await input.fill('wrong')
+    await input.press('Enter')
+    await page.getByText('Thử lại sau 1 giây.').waitFor()
+    assert.equal(await input.inputValue(), '')
+    await input.fill(password)
+    await input.press('Enter')
     await page.locator('.employee-name').waitFor()
+    const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
+    for (const secret of [password, key, 'retired-credential']) assert.ok(!storage.includes(secret))
     assert.equal(await page.getByRole('button', { name: 'Đăng ký nhân viên', exact: true }).count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Cập nhật ảnh', exact: true }).count(), 0)
     assert.equal(await page.locator('.attendance-button').isDisabled(), true)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.getByRole('button', { name: 'Mở menu', exact: true }).click()
+    const locked = page.waitForResponse(r => r.url().endsWith('/api/session') && r.request().method() === 'DELETE')
     await page.getByRole('button', { name: 'Khóa phiên truy cập', exact: true }).click()
+    await locked
+    assert.equal(revoked, true)
     await page.getByRole('heading', { name: 'Truy cập trạm chấm công', exact: true }).waitFor()
     assert.equal(await page.evaluate(() => sessionStorage.getItem('attendly.access-key')), null)
   } finally { await browser.close() }

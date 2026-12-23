@@ -1,7 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from datetime import date as Date
-import hmac
 import json
 import logging
 from pathlib import Path
@@ -16,6 +15,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException
 from backend.logging_config import configure_logging
 
+from .access import Access, LoginLimited
 from .errors import AppError
 from .frame_updates import FrameUpdates
 from .cloudfly import CloudFlyPhotos
@@ -120,6 +120,7 @@ def create_app(
     settings: Settings | None = None, *, vision=None, store=None, photos=None, clock=None, capture_factory=None
 ):
     settings = settings or Settings.from_env()
+    access = Access(settings)
 
     @asynccontextmanager
     async def lifespan(application):
@@ -165,6 +166,7 @@ def create_app(
 
     @application.exception_handler(AppError)
     async def application_error(request, error: AppError):
+        retry_after = error.retry_after if isinstance(error, LoginLimited) else 1
         return JSONResponse(
             {
                 "code": error.code,
@@ -172,7 +174,7 @@ def create_app(
                 **({"image_index": error.image_index} if error.image_index is not None else {}),
             },
             status_code=error.status,
-            headers={"Retry-After": "1"} if error.status in {429, 503} else None,
+            headers={"Retry-After": str(retry_after)} if error.status in {429, 503} else None,
         )
 
     @application.exception_handler(Exception)
@@ -204,21 +206,19 @@ def create_app(
         )
         return response
 
-    def verify_token(token: str) -> str:
-        if not settings.admin_key:
-            return "admin"
-        if hmac.compare_digest(token.encode(), settings.admin_key.encode()):
-            return "admin"
-        if settings.kiosk_key and hmac.compare_digest(token.encode(), settings.kiosk_key.encode()):
-            return "kiosk"
-        raise AppError("authentication_required", "Nhập mã truy cập của trạm để tiếp tục.", 401)
+    def bearer(request: Request | WebSocket) -> str:
+        value = request.headers.get("authorization", "")
+        return value[7:] if value.startswith("Bearer ") else ""
 
     def role(request: Request):
-        if not settings.admin_key:
-            return "admin"
-        value = request.headers.get("authorization", "")
-        token = value[7:] if value.startswith("Bearer ") else ""
-        return verify_token(token)
+        return access.role(bearer(request))
+
+    def stream_active(request: Request) -> bool:
+        try:
+            role(request)
+            return True
+        except AppError:
+            return False
 
     def admin(current: Annotated[str, Depends(role)]):
         if current != "admin":
@@ -279,6 +279,31 @@ def create_app(
     @application.get("/api/session", response_model=Session)
     def session(current: Annotated[str, Depends(role)]):
         return {"role": current, "authentication_required": bool(settings.admin_key)}
+
+    @application.post("/api/session")
+    async def login(request: Request):
+        # Parse a bounded body here so validation errors never echo credentials.
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            raise AppError("invalid_login", "Yêu cầu đăng nhập không hợp lệ.", 415)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 2048:
+                raise AppError("invalid_login", "Yêu cầu đăng nhập quá dài.", 413)
+            raw.extend(chunk)
+        try:
+            data = json.loads(raw)
+            password = data.get("password") if isinstance(data, dict) else None
+            if not isinstance(password, str) or not 1 <= len(password.encode()) <= 512:
+                raise ValueError
+        except (ValueError, RecursionError) as exc:
+            raise AppError("invalid_login", "Cần nhập mật khẩu hoặc mã truy cập.", 400) from exc
+        client = request.client.host if request.client else "unknown"
+        return await asyncio.to_thread(access.login, password, client)
+
+    @application.delete("/api/session", status_code=204)
+    def logout(request: Request):
+        access.revoke(bearer(request))
+        return Response(status_code=204)
 
     @application.get("/api/system/capabilities", dependencies=[Depends(role)], response_model=SystemCapabilities)
     def system_capabilities(current: Annotated[AttendanceApplication, Depends(core)]):
@@ -385,12 +410,12 @@ def create_app(
         current.close_kiosk_session(session_id)
         return Response(status_code=204)
 
-    async def _authenticate_ws(websocket: WebSocket, initial_msg: dict | None = None) -> str:
-        header = websocket.headers.get("authorization", "")
-        token = header[7:] if header.startswith("Bearer ") else ""
+    def _authenticate_ws(websocket: WebSocket, initial_msg: dict | None = None) -> str:
+        token = bearer(websocket)
         if not token and initial_msg and isinstance(initial_msg.get("token"), str):
             token = initial_msg["token"]
-        return verify_token(token)
+        access.role(token)
+        return token
 
     @application.websocket("/api/ws/kiosk")
     async def ws_kiosk(websocket: WebSocket):
@@ -401,8 +426,9 @@ def create_app(
         try:
             # Optional header auth works immediately; browser clients send first JSON config+token frame.
             header_auth = not settings.admin_key or websocket.headers.get("authorization", "").startswith("Bearer ")
+            token = ""
             if header_auth:
-                await _authenticate_ws(websocket)
+                token = _authenticate_ws(websocket)
                 group_session = GroupRecognitionSession(current)
 
             while True:
@@ -417,7 +443,7 @@ def create_app(
                         continue
                     msg_type = payload.get("type")
                     if msg_type in {"auth", "config"}:
-                        await _authenticate_ws(websocket, payload)
+                        token = _authenticate_ws(websocket, payload)
                         updates = FrameUpdates() if payload.get("updates") == "changes-v1" else None
                         group_session = GroupRecognitionSession(
                             current,
@@ -448,6 +474,7 @@ def create_app(
                         await websocket.close(code=4401)
                         return
                     raw = message["bytes"]
+                    access.role(token)
                     if len(raw) > settings.max_upload_bytes:
                         await websocket.send_json({"type": "error", "code": "upload_too_large", "detail": "Ảnh quá lớn."})
                         continue
@@ -502,28 +529,7 @@ def create_app(
         return Response(content=jpeg, media_type="image/jpeg")
 
     @application.get("/api/cameras/{camera_id}/stream", dependencies=[Depends(role)])
-    async def camera_mjpeg(camera_id: str, current: Annotated[AttendanceApplication, Depends(core)]):
-        worker = current.rtsp_manager.get_worker(camera_id)
-        if worker is None:
-            raise AppError("camera_unavailable", "Camera chưa hoạt động.", 503)
-
-        async def generate():
-            queue = worker.subscribe()
-            try:
-                while True:
-                    item = await asyncio.to_thread(queue.get)
-                    if item is None:
-                        break
-                    jpeg = worker.latest_jpeg()
-                    if jpeg:
-                        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n"
-            finally:
-                worker.unsubscribe(queue)
-
-        return StreamingResponse(generate(), media_type="multipart/x-mixed-replace; boundary=frame")
-
-    @application.get("/api/cameras/{camera_id}/events", dependencies=[Depends(role)])
-    async def camera_sse(camera_id: str, current: Annotated[AttendanceApplication, Depends(core)]):
+    async def camera_mjpeg(camera_id: str, request: Request, current: Annotated[AttendanceApplication, Depends(core)]):
         worker = current.rtsp_manager.get_worker(camera_id)
         if worker is None:
             raise AppError("camera_unavailable", "Camera chưa hoạt động.", 503)
@@ -535,9 +541,37 @@ def create_app(
                     try:
                         item = await asyncio.to_thread(queue.get, True, 15.0)
                     except Empty:
+                        if not stream_active(request):
+                            break
+                        continue
+                    if item is None or not stream_active(request):
+                        break
+                    jpeg = worker.latest_jpeg()
+                    if jpeg:
+                        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n"
+            finally:
+                worker.unsubscribe(queue)
+
+        return StreamingResponse(generate(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+    @application.get("/api/cameras/{camera_id}/events", dependencies=[Depends(role)])
+    async def camera_sse(camera_id: str, request: Request, current: Annotated[AttendanceApplication, Depends(core)]):
+        worker = current.rtsp_manager.get_worker(camera_id)
+        if worker is None:
+            raise AppError("camera_unavailable", "Camera chưa hoạt động.", 503)
+
+        async def generate():
+            queue = worker.subscribe()
+            try:
+                while True:
+                    try:
+                        item = await asyncio.to_thread(queue.get, True, 15.0)
+                    except Empty:
+                        if not stream_active(request):
+                            break
                         yield ": keep-alive\n\n"
                         continue
-                    if item is None:
+                    if item is None or not stream_active(request):
                         break
                     yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
             finally:
@@ -553,9 +587,9 @@ def create_app(
         try:
             if settings.admin_key and not websocket.headers.get("authorization", "").startswith("Bearer "):
                 first = await websocket.receive_json()
-                await _authenticate_ws(websocket, first)
+                token = _authenticate_ws(websocket, first)
             else:
-                await _authenticate_ws(websocket)
+                token = _authenticate_ws(websocket)
             worker = current.rtsp_manager.get_worker(camera_id)
             if worker is None:
                 await websocket.send_json({"type": "error", "code": "camera_unavailable", "detail": "Camera chưa hoạt động."})
@@ -567,8 +601,10 @@ def create_app(
                     try:
                         item = await asyncio.to_thread(queue.get, True, 15.0)
                     except Empty:
+                        access.role(token)
                         await websocket.send_json({"type": "ping"})
                         continue
+                    access.role(token)
                     if item is None:
                         break
                     packet = updates.encode(item) if updates else item

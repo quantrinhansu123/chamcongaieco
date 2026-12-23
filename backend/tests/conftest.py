@@ -9,6 +9,7 @@ if importlib.util.find_spec("dlib") is None:
         for path in Path(__file__).parent.glob("test_*.py")
         if path.name not in {
             "test_runtime.py",
+            "test_access.py",
             "test_import.py",
             "test_transport.py",
             "test_quality.py",

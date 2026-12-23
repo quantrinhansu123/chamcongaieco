@@ -20,9 +20,10 @@ import type {
 import type { EnrollmentValidation, PoseId, QualityPolicy } from '../enrollment/types'
 
 const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
-const KEY = 'attendly.access-key'
-export const getAccessKey = () => sessionStorage.getItem(KEY) ?? ''
-export const setAccessKey = (key: string) => key ? sessionStorage.setItem(KEY, key) : sessionStorage.removeItem(KEY)
+// Discard credentials left by older builds. Keep only the short-lived session in memory.
+sessionStorage.removeItem('attendly.access-key')
+let sessionToken = ''
+export const getAccessKey = () => sessionToken
 
 export class ApiError extends Error {
   status: number
@@ -69,7 +70,10 @@ async function rawRequest(path: string, options: RequestInit = {}, timeoutMs = 1
       code = body.code ?? ''
       if (Number.isInteger(body.image_index) && body.image_index! >= 0 && body.image_index! < 6) imageIndex = body.image_index!
     } catch { /* Keep the HTTP fallback for non-JSON proxy errors. */ }
-    if (response.status === 401 && path !== '/api/session') window.dispatchEvent(new Event('attendly:authentication-required'))
+    if (response.status === 401 && key && key === sessionToken && path !== '/api/session') {
+      sessionToken = ''
+      window.dispatchEvent(new Event('attendly:authentication-required'))
+    }
     throw new ApiError(message, response.status, code, imageIndex)
   }
   return response
@@ -83,6 +87,21 @@ async function request<T>(path: string, options: RequestInit = {}, timeoutMs = 1
 
 // Allow time for the first request to wake a sleeping Render Free instance.
 export const getSession = (signal?: AbortSignal) => request<Session>('/api/session', { signal }, 100_000)
+export async function signIn(password: string, signal: AbortSignal) {
+  const result = await request<Session & { token: string; expires_in: number }>('/api/session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }), signal,
+  }, 100_000)
+  signal.throwIfAborted()
+  sessionToken = result.token
+  return { role: result.role, authentication_required: result.authentication_required, expiresIn: result.expires_in }
+}
+
+export function signOut() {
+  if (!sessionToken) return
+  // rawRequest takes a snapshot of the current bearer before its first await.
+  void request<void>('/api/session', { method: 'DELETE', keepalive: true }).catch(() => {})
+  sessionToken = ''
+}
 export const getCapabilities = (signal?: AbortSignal) => request<SystemCapabilities>('/api/system/capabilities', { signal })
 export const getEnrollmentPolicy = (signal?: AbortSignal) => request<QualityPolicy>('/api/enrollment/policy', { signal })
 export const getEmployees = (signal?: AbortSignal) => request<EmployeeAttendance[]>('/api/employees', { signal })

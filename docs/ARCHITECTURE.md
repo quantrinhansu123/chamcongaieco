@@ -59,7 +59,9 @@ Hai ý định khác nhau cùng lúc được điều phối; mặc định auto
 
 Production bắt buộc admin key ≥32 ký tự; kiosk key khác admin và không được đăng ký/cập nhật mặt. Mỗi API nghiệp vụ kiểm tra bearer; consent kiểm tra phía server. SQLite/ảnh không được phục vụ như static files. Supabase chỉ server giữ secret, bảng/RPC khóa quyền anon/authenticated, bucket riêng tư.
 
-CORS là danh sách origin rõ ràng; không thay thế xác thực. UI giữ key ở sessionStorage, nhập riêng khi chạy; không có secret trong Vite bundle. Backend chỉ log tên route, trạng thái và thời gian; không log ảnh/vector/mã truy cập. Hạn chế tiếp cận máy trạm, dùng HTTPS và phân quyền thư mục dữ liệu khi vận hành.
+CORS giới hạn các origin được phép. Xác thực diễn ra ở API. `POST /api/session` nhận mật khẩu qua HTTPS và kiểm tra bằng scrypt với salt ngẫu nhiên riêng cho từng vai trò. Khi chưa cài mật khẩu, API cho phép đổi khóa dài thành mã phiên. Trình duyệt chỉ giữ mã phiên trong bộ nhớ và dùng nó cho cả HTTP và WebSocket. `DELETE /api/session` thu hồi mã phiên. Phiên và bộ đếm đăng nhập sai nằm trong một worker, cần kho dùng chung khi tăng số tiến trình. Xem [cấu hình đăng nhập](RENDER.md).
+
+Không ghi mật khẩu, khóa, mã phiên, ảnh hoặc vector vào log. Hạn chế tiếp cận máy trạm, dùng HTTPS và phân quyền thư mục dữ liệu khi vận hành.
 
 ## Mở rộng chấm công tập thể, RTSP & ERP/HRM
 

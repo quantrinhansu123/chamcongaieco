@@ -62,7 +62,7 @@ Mặc định development trên localhost không yêu cầu mã truy cập. Đ�
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Chạy hai lần để có mã quản trị và mã trạm. Nhập mã trên màn hình truy cập; mã được giữ trong `sessionStorage` của tab, không nhúng vào bản build. Chọn **Khóa phiên truy cập** sau khi quản trị. Không chia sẻ mã quản trị cho trạm chấm công.
+Chạy hai lần để có khóa quản trị và khóa trạm. Giữ khóa API trên máy chủ. Để đăng nhập bằng mật khẩu riêng cho từng vai trò, xem [cách tạo và cài đặt hai giá trị băm](docs/RENDER.md). Nếu chưa cấu hình mật khẩu, người vận hành có thể nhập mã truy cập dài như trước. Trình duyệt chỉ giữ mã phiên trong bộ nhớ đến khi tải lại trang, đóng tab hoặc hết hạn. Chọn **Khóa phiên truy cập** sau khi quản trị. Không chia sẻ mật khẩu quản trị cho trạm chấm công.
 
 ## Sử dụng
 

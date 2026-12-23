@@ -4,6 +4,25 @@ Dùng [quantrinhansu123/chamcongaieco](https://github.com/quantrinhansu123/chamc
 
 **Chỉ dùng dữ liệu thử khi còn `STORAGE_BACKEND=sqlite`.** Trên [Render Free](https://render.com/docs/free), hồ sơ, vector, lịch sử công, liên kết ảnh, camera và webhook có thể mất khi dịch vụ ngủ, khởi động lại hoặc triển khai lại. CloudFly giữ ảnh đã tải lên. Không thể khôi phục bảng công chỉ từ ảnh. Chuyển sang [Supabase](#khi-có-supabase) và kiểm tra lưu bền trước khi vận hành.
 
+## Đổi sang đăng nhập bằng mật khẩu trên dịch vụ đã có
+
+1. Kiểm tra dữ liệu trước khi triển khai. SQLite tạm trên Render Free sẽ mất khi API triển khai lại. Nếu đã có hồ sơ cần giữ, dừng tại đây để sao lưu và chuyển sang nơi lưu bền vững.
+2. Mở **chamcongaieco-api → Environment → Edit → Add variable → Import from .env**. Dán hai dòng từ tệp riêng `Render-passwords.env` rồi chọn **Save only**. Nếu nhập từng ô, dùng tên biến ở bên trái dấu `=` và toàn bộ giá trị `scrypt-v1:…` ở bên phải. Giữ nguyên hai khóa API và các biến CloudFly. Không nhập mật khẩu gốc, không thêm biến này vào Static Site và không commit tệp trên GitHub.
+
+   | Tên biến | Quyền sau khi đăng nhập |
+   | --- | --- |
+   | `FACE_ADMIN_PASSWORD_HASH` | Quản trị, đăng ký nhân viên, cấu hình cổng và ERP |
+   | `FACE_KIOSK_PASSWORD_HASH` | Trạm chấm công cá nhân và tập thể |
+
+3. Trong **chamcongaieco-api** chọn **Manual Deploy → Deploy latest commit** trên nhánh `main`. Đợi `/readyz` trả `ready`. Làm tương tự với Static Site **chamcongaieco**. Tải lại trang để dùng giao diện mới. Nếu chỉ đổi mật khẩu sau khi cả hai dịch vụ đã chạy phiên bản mới, chỉ cần lưu và triển khai lại API.
+4. Nhập mật khẩu quản trị ở ô **Mã truy cập** để kiểm tra quyền đăng ký. Chọn **Khóa phiên truy cập** rồi thử mật khẩu trạm. Trạm không có quyền đăng ký hoặc sửa cấu hình. Đây là mật khẩu dùng chung cho trạm, không phải tài khoản riêng từng nhân viên. Không lưu mật khẩu quản trị trong trình duyệt của máy chấm công.
+
+Muốn tự đặt lại, trong thư mục gốc repo chạy `uv run --project backend python backend/scripts/password_hashes.py` ở terminal riêng. Nhập hai mật khẩu khác nhau, dài 15–128 ký tự, rồi xác nhận. Thao tác này chỉ in hai giá trị băm để cập nhật qua Environment. Không gửi mật khẩu qua chat.
+
+Nếu chưa đặt cả hai biến băm, màn hình đăng nhập vẫn chấp nhận mã truy cập dài như phiên bản cũ. Khi bật mật khẩu, khóa API dài vẫn dành cho tích hợp máy chủ. Trình duyệt chỉ giữ mã phiên trong bộ nhớ. Tải lại trang, đóng tab hoặc khởi động lại API sẽ yêu cầu đăng nhập lại. Bấm **Khóa phiên truy cập** để thu hồi mã phiên ngay khi máy chủ nhận yêu cầu. Phiên quản trị tối đa 12 giờ, phiên trạm tối đa 24 giờ.
+
+Trong 5 phút, sau 5 lần nhập sai từ cùng địa chỉ mà API nhận diện hoặc 30 lần sai trên toàn dịch vụ, API tạm giới hạn đăng nhập. Các trạm qua cùng proxy có thể cùng chịu giới hạn. Phiên đang hoạt động vẫn dùng được. Bộ đếm và phiên lưu trong bộ nhớ của một tiến trình, phù hợp cấu hình hiện tại với một instance và một worker.
+
 ## A. Tạo cả hai dịch vụ bằng Blueprint
 
 1. Mở [Render Dashboard](https://dashboard.render.com/) và chọn đúng workspace. Bấm **New → Blueprint**. Kết nối GitHub nếu Render yêu cầu, cấp quyền cho repo `quantrinhansu123/chamcongaieco` và bấm **Connect**. Nếu repo chưa hiện, kiểm tra quyền của GitHub App với chủ repo hoặc dùng cách B.

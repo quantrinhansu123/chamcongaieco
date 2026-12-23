@@ -50,8 +50,10 @@ class Settings:
     webhook_timeout_seconds: float = 8.0
     webhook_poll_seconds: float = 2.0
     webhook_max_attempts: int = 8
-    admin_key: str = ""
-    kiosk_key: str = ""
+    admin_key: str = field(default="", repr=False)
+    kiosk_key: str = field(default="", repr=False)
+    admin_password_hash: str = field(default="", repr=False)
+    kiosk_password_hash: str = field(default="", repr=False)
     supabase_url: str = ""
     supabase_secret_key: str = ""
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
@@ -198,6 +200,8 @@ class Settings:
             webhook_max_attempts=value("FACE_WEBHOOK_MAX_ATTEMPTS", d.webhook_max_attempts, int),
             admin_key=value("FACE_ADMIN_API_KEY", ""),
             kiosk_key=value("FACE_KIOSK_API_KEY", ""),
+            admin_password_hash=value("FACE_ADMIN_PASSWORD_HASH", ""),
+            kiosk_password_hash=value("FACE_KIOSK_PASSWORD_HASH", ""),
             supabase_url=value("SUPABASE_URL", ""),
             supabase_secret_key=value("SUPABASE_SECRET_KEY", ""),
             cors_origins=tuple(
